@@ -11,6 +11,9 @@ body{margin:0;background:#f1f3f4;font-family:Roboto,Arial,sans-serif;color:#2021
 main{max-width:480px;margin:0 auto;padding:14px}
 .card{background:#fff;border-radius:16px;padding:16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.15)}
 h1{margin:0;text-align:center;font-size:21px}
+#logo{display:block;width:70px;height:70px;object-fit:contain;margin:0 auto 8px}
+#logo[hidden]{display:none}
+#logoStatus{text-align:center;font-size:12px}
 #jam{text-align:center;font-size:34px;font-weight:700;margin-top:6px}
 #tgl{text-align:center;color:var(--abu);font-size:14px}
 .judul{font-weight:700;margin-bottom:8px}
@@ -20,6 +23,11 @@ input[type=text]{width:100%;font-size:22px;padding:12px;border:1px solid var(--g
 .info b{font-size:19px}
 .ok{color:var(--hijau)}.err{color:var(--merah)}.abu{color:var(--abu)}
 button{width:100%;border:0;border-radius:12px;padding:15px;font-size:17px;font-weight:700;color:#fff;background:var(--biru);cursor:pointer}
+button.pilihan{background:#e8eaed;color:#202124}
+button.pilihan.terpilih.hijau{background:var(--hijau);color:#fff}
+button.pilihan.terpilih.merah{background:var(--merah);color:#fff}
+button.pilihan:disabled{background:#f1f3f4;color:#9aa0a6}
+.aksi-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
 button.kecil{background:#e8eaed;color:#202124;font-size:14px;padding:10px;margin-top:8px}
 button.hijau{background:var(--hijau)}button.merah{background:var(--merah)}
 button:disabled{background:#bdc1c6;color:#fff;cursor:not-allowed}
@@ -32,6 +40,8 @@ button:disabled{background:#bdc1c6;color:#fff;cursor:not-allowed}
 <body>
 <main>
   <div class="card">
+    <img id="logo" alt="Logo Iwan Mart" hidden>
+    <div id="logoStatus" class="abu"></div>
     <h1>ABSENSI IWAN MART</h1>
     <div id="jam">--:--:--</div>
     <div id="tgl"></div>
@@ -58,7 +68,13 @@ button:disabled{background:#bdc1c6;color:#fff;cursor:not-allowed}
     </div>
 
     <div class="card">
-      <button id="btnAksi" type="button" disabled>ABSEN</button>
+      <div class="judul"><span class="no">4</span>Pilih Jenis Absensi</div>
+      <div class="aksi-grid">
+        <button id="pilihMasuk" class="pilihan" type="button" disabled>ABSEN MASUK</button>
+        <button id="pilihPulang" class="pilihan" type="button" disabled>ABSEN PULANG</button>
+      </div>
+      <div id="aksiInfo" class="info abu">Pilih MASUK atau PULANG</div>
+      <button id="btnAksi" type="button" disabled>KIRIM ABSEN</button>
       <div id="pesan" class="info"></div>
     </div>
   </div>
@@ -75,7 +91,7 @@ button:disabled{background:#bdc1c6;color:#fff;cursor:not-allowed}
 <script>
 var API_URL = 'https://script.google.com/macros/s/AKfycbzH1EqhF32fvPE5e5awqsYoa0BhB3SJcA6LoEGWNHR5cWcpxBO0EIU1sb3YPr3LYiA/exec';   // URL dari Apps Script (Deploy > Web app), berakhiran /exec
 
-var S = { kar: null, lok: null, foto: null, jarak: null, cid: null, sibuk: false, cariKe: 0 };
+var S = { kar: null, lok: null, foto: null, jarak: null, cid: null, sibuk: false, cariKe: 0, aksiDipilih: null };
 var $ = function (id) { return document.getElementById(id); };
 
 /* ---------- jam ---------- */
@@ -87,6 +103,17 @@ function tick() {
 setInterval(tick, 1000); tick();
 
 /* ---------- util ---------- */
+async function muatLogo() {
+  try {
+    var res = await fetch(API_URL + '?api=logo'), r = await res.json();
+    if (!res.ok || !r.ok || !r.dataUrl) throw new Error('Logo tidak tersedia dari Apps Script.');
+    $('logo').src = r.dataUrl;
+    $('logo').hidden = false;
+    $('logoStatus').textContent = '';
+  } catch (e) {
+    setHtml('logoStatus', 'Logo belum dapat dimuat. Pastikan Apps Script terbaru sudah diterbitkan.', 'err');
+  }
+}
 function jarak(lat1, lng1, lat2, lng2) {
   var R = 6371000, r = Math.PI / 180, dLa = (lat2 - lat1) * r, dLo = (lng2 - lng1) * r;
   var a = Math.sin(dLa / 2) * Math.sin(dLa / 2) + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLo / 2) * Math.sin(dLo / 2);
@@ -102,7 +129,7 @@ $('nik').addEventListener('input', function () {
 });
 async function cari() {
   var nik = $('nik').value.trim(), token = ++S.cariKe;
-  S.kar = null; segarkan();
+  S.kar = null; S.aksiDipilih = null; segarkan();
   if (nik.length < 4) { setHtml('info', 'Masukkan NIK Anda'); return; }
   setHtml('info', 'Mencari...');
   try {
@@ -170,8 +197,39 @@ function prosesFoto(file, nik) {
 }
 
 /* ---------- status tombol ---------- */
+function pilihanUntuk(kar, aksi) {
+  var daftar = kar && kar.pilihanAksi;
+  if (daftar && daftar.length) {
+    for (var i = 0; i < daftar.length; i++) if (daftar[i].aksi === aksi) return daftar[i];
+    return null;
+  }
+  return kar && kar.aksi === aksi ? { aksi: aksi, boleh: true, pesan: '' } : { aksi: aksi, boleh: false, pesan: '' };
+}
+function pilihAksi(aksi) {
+  var p = pilihanUntuk(S.kar, aksi);
+  if (!p || !p.boleh) {
+    setHtml('aksiInfo', p && p.pesan ? p.pesan : 'Jenis absensi ini belum tersedia.', 'err');
+    return;
+  }
+  S.aksiDipilih = aksi;
+  setHtml('aksiInfo', 'Pilihan: ABSEN ' + aksi, 'ok');
+  segarkan();
+}
+$('pilihMasuk').addEventListener('click', function () { pilihAksi('MASUK'); });
+$('pilihPulang').addEventListener('click', function () { pilihAksi('PULANG'); });
 function segarkan() {
   var k = S.kar, tombol = $('btnAksi'), lokOk = false;
+  var pMasuk = pilihanUntuk(k, 'MASUK'), pPulang = pilihanUntuk(k, 'PULANG');
+  var pDipilih = pilihanUntuk(k, S.aksiDipilih);
+  if (S.aksiDipilih && (!pDipilih || !pDipilih.boleh)) S.aksiDipilih = null;
+  $('pilihMasuk').disabled = !pMasuk || !pMasuk.boleh || S.sibuk;
+  $('pilihPulang').disabled = !pPulang || !pPulang.boleh || S.sibuk;
+  $('pilihMasuk').className = 'pilihan' + (S.aksiDipilih === 'MASUK' ? ' terpilih hijau' : '');
+  $('pilihPulang').className = 'pilihan' + (S.aksiDipilih === 'PULANG' ? ' terpilih merah' : '');
+  if (!S.aksiDipilih) {
+    var statusAksi = pMasuk && pMasuk.boleh ? pPulang : (pPulang && pPulang.boleh ? pMasuk : null);
+    setHtml('aksiInfo', statusAksi && statusAksi.pesan ? statusAksi.pesan : 'Pilih MASUK atau PULANG', 'abu');
+  }
   if (S.lok) {
     if (k && k.lokasiToko) {
       S.jarak = jarak(S.lok.lat, S.lok.lng, k.lokasiToko.lat, k.lokasiToko.lng);
@@ -183,10 +241,10 @@ function segarkan() {
       if (k && !k.lokasiToko) setHtml('lokasi', 'Koordinat toko belum diatur. Hubungi pemilik.', 'err');
     }
   }
-  var siap = !!(k && S.lok && S.foto && lokOk && !S.sibuk);
+  var siap = !!(k && S.aksiDipilih && S.lok && S.foto && lokOk && !S.sibuk);
   tombol.disabled = !siap;
-  tombol.textContent = S.sibuk ? 'Mengirim...' : (k ? 'ABSEN ' + k.aksi : 'ABSEN');
-  tombol.className = k ? (k.aksi === 'MASUK' ? 'hijau' : 'merah') : '';
+  tombol.textContent = S.sibuk ? 'Mengirim...' : (S.aksiDipilih ? 'KIRIM ABSEN ' + S.aksiDipilih : 'PILIH JENIS ABSEN');
+  tombol.className = S.aksiDipilih ? (S.aksiDipilih === 'MASUK' ? 'hijau' : 'merah') : '';
 }
 
 /* ---------- kirim ---------- */
@@ -198,7 +256,7 @@ $('btnAksi').addEventListener('click', async function () {
     var res = await fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ api: 'simpan', cid: S.cid, nik: S.kar.nik, aksi: S.kar.aksi,
+      body: JSON.stringify({ api: 'simpan', cid: S.cid, nik: S.kar.nik, aksi: S.aksiDipilih,
         lat: S.lok.lat, lng: S.lok.lng, akurasi: S.lok.akurasi, foto: S.foto })
     });
     var r = await res.json();
@@ -225,6 +283,7 @@ $('btnSelesai').addEventListener('click', function () {
 var nikTersimpan = localStorage.getItem('nik');
 if (nikTersimpan) { $('nik').value = nikTersimpan; cari(); }
 ambilLokasi();
+muatLogo();
 </script>
 </body>
 </html>
