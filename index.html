@@ -141,7 +141,7 @@ function tidur(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 var tunda = null;
 $('nik').addEventListener('input', function () {
   this.value = this.value.toUpperCase().replace(/\s/g, '');
-  clearTimeout(tunda); tunda = setTimeout(cari, 450);
+  clearTimeout(tunda); tunda = setTimeout(cari, 200);
 });
 $('alasan').addEventListener('input', segarkan);
 
